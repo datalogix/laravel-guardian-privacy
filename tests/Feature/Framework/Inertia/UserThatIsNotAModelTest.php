@@ -21,7 +21,7 @@ defineEnvironment(function () {
 
 // A user from a provider other than Eloquent: the pages have no model to export, delete or keep terms for.
 beforeEach(function () {
-    $this->actingAs(new GenericUser(['id' => 1, 'name' => 'Jane', 'email' => 'jane@example.com']));
+    $this->actingAs(new GenericUser(['id' => 1, 'name' => 'Jane', 'email' => 'jane@example.com', 'password' => '']));
 });
 
 test('the terms page lets go', function () {
