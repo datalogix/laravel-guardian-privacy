@@ -1,6 +1,6 @@
 # Privacy
 
-Privacy pages for Laravel Guardian: the data export, the account deletion, the inactive accounts and the acceptance of your terms, for the LGPD and the GDPR.
+> Privacy pages for [Laravel Guardian](https://github.com/datalogix/laravel-guardian): the data export, the account deletion, the inactive accounts and the acceptance of your terms, for the LGPD and the GDPR.
 
 ## Installation
 
@@ -9,14 +9,15 @@ composer require datalogix/laravel-guardian-privacy
 ```
 
 ```php
-use Datalogix\Guardian\Fortress;
-use Datalogix\Guardian\Guardian;
 use Datalogix\GuardianPrivacy\PrivacyPlugin;
 
-Guardian::registerFortress(Fortress::make()->product()->default()->plugin(PrivacyPlugin::make()));
+Fortress::make()->product()->default()->plugin(PrivacyPlugin::make());
 ```
 
-The data export and the account deletion are on by default. Both ask for the password to be confirmed, so the fortress needs `passwordConfirmation()`, which every preset has. Run `php artisan migrate` once the [terms](#terms) or the [inactive accounts](#inactive-accounts) are on.
+The data export and the account deletion are on by default. Run `php artisan migrate` once the [terms](#terms) (their table) or the [inactive accounts](#inactive-accounts) (their columns) are on. See [using a plugin](https://github.com/datalogix/laravel-guardian/blob/main/docs/plugins.md#using-a-plugin).
+
+- The data export and the account deletion ask for the password to be confirmed: the fortress needs `passwordConfirmation()`, which every preset has, or a `PasswordConfirmationConfigurationException` is thrown.
+- Invalid [inactive accounts](#inactive-accounts) or [terms documents](#terms) throw a `PrivacyConfigurationException`.
 
 ## Data export
 
@@ -26,17 +27,17 @@ At `/account/export`, users download their data as JSON: the account (name, e-ma
 PrivacyPlugin::make(dataExportUsing: fn ($user, $fortress) => ['orders' => $user->orders->toArray()])
 ```
 
-A listener of `Datalogix\Guardian\Events\CollectingUserData` can add a section too, with `$event->addSection('invoices', [...])`. To collect the data yourself: `app(\Datalogix\GuardianPrivacy\Support\Auth\DataExport::class)->collect($fortress, $user)`.
+Each key is a section of the file. A listener of `Datalogix\Guardian\Events\CollectingUserData` can add a section too, with `$event->addSection('invoices', [...])`. A section name already used, like `terms_acceptances` or `activity`, throws a `LogicException`. To collect the data yourself: `app(\Datalogix\GuardianPrivacy\Support\Auth\DataExport::class)->collect($fortress, $user)`.
 
 When it takes long, `dataExportQueue: true` makes the file in the queue:
 
-- The user gets an e-mail with a link that works for 24 hours, only while logged in to that account.
+- The user gets an e-mail with a link that works for `data_export.expire_hours` (24) hours, only while logged in to that account.
 - Nothing is made for an account deleted meanwhile, or that can no longer access the fortress.
 - `guardian:prune` deletes the expired files, or with `--days=data-exports=N` those older than `N` days.
 
 ## Account deletion
 
-At `/account/delete`, users type their identifier (the e-mail by default) to delete their account. It deletes the model, logs this browser out of every fortress, and tells the e-mail of the account with a [security event](#account-events), when a plugin sends them.
+At `/account/delete`, users type their identifier (the e-mail by default) to delete their account. It deletes the model, logs this browser out of every fortress, and tells the e-mail of the account with a [security event](https://github.com/datalogix/laravel-guardian/blob/main/docs/users.md#security-events), when a plugin sends them.
 
 Delete the data of your application in a listener of `AccountDeleting`: it runs in the transaction of the deletion, so what it deletes in the database comes back if deleting fails. To anonymize instead:
 
@@ -44,11 +45,9 @@ Delete the data of your application in a listener of `AccountDeleting`: it runs 
 PrivacyPlugin::make(deleteAccountUsing: fn ($user) => $user->anonymize())
 ```
 
-What happens to what Guardian and its plugins keep about the user, unless `guardian.forget_deleted_users` is `false`:
+An anonymized user (still there, not soft deleted) also gets a new random password, its other browsers are logged out, and it is left out of the [inactive accounts](#inactive-accounts).
 
-- **Deleted**: all of it is deleted, with the export files and the acceptances of the terms.
-- **Anonymized** (the user is still there): the same. Its password is also replaced, and its other browsers are logged out.
-- **Soft deleted**: only the secrets are deleted. The activity, the acceptances and the export files that haven't expired **stay until the user is force deleted**, so force delete it, or call `Guardian::forgetUser($user)`, when the law asks you to erase the data.
+What Guardian and its plugins keep about the user, the export files and the acceptances of the terms among it, goes like for any [deleted user](https://github.com/datalogix/laravel-guardian/blob/main/docs/users.md#deleted-users): with `guardian.forget_deleted_users`, an anonymized user loses it too. A soft deleted one keeps it until force deleted, so force delete it, or call `Guardian::forgetUser($user)`, when the law asks you to erase the data.
 
 ## Inactive accounts
 
@@ -99,30 +98,73 @@ PrivacyPlugin::make(acceptTerms: [
 | `url`     | A link, or a closure. Needed without `content`                                                                           |
 | `label`   | Its name, translated. The key in headline case without it                                                                |
 
+A document may also be a `TermsDocument`, and `[]` or `false` turns the terms off. A key or a version longer than 64 characters, no version, nothing to show or a `content` that is not a file throws a `PrivacyConfigurationException`; a closure is not checked.
+
 The closures get the fortress, so the documents may come from the database. They run on the requests of logged-in users: cache what they read.
 
-- **Registering**: one checkbox accepts every document. The form sends back the versions it showed: if one changed meanwhile, nobody is registered, and the form shows the current version to be accepted again. The same goes for the page that completes an OAuth registration.
+- **Registering**: one checkbox, in the `register.fields` slot, accepts every document. The form sends back the versions it showed: if one changed meanwhile, nobody is registered, and the form shows the current version to be accepted again. The same goes for the page that completes an OAuth registration.
 - **Logged in**: users who haven't accepted a current version go to `/terms/accept` first, after verifying the e-mail. There, a document that changed while being read is shown again. The data export, the account deletion and logging out stay open.
-- **Your own routes**: those of `authenticatedRoutes()` ask too. Add `PrivacyPlugin::get()->getTermsMiddleware()` to the others.
+- **Your own routes**: those with `Guardian::getAuthenticatedMiddleware()` ask too, like those of `authenticatedRoutes()` (see [routes of the application](https://github.com/datalogix/laravel-guardian/blob/main/docs/users.md#routes-of-the-application)), unless they allow `accept-terms`. Next to a plain `auth` middleware, add `PrivacyPlugin::get()->getTermsMiddleware()`.
 - **Several fortresses**: an acceptance counts in every fortress with the same users, by key and version. **Documents with different texts need different keys.**
 
 Each acceptance keeps the document, its version, a hash of its content (none for a document only linked), the fortress, the time, the IP address and the browser. The data export includes them (`terms_acceptances`). Nothing is asked until the table is migrated.
 
+A document with a PDF `content` is served at `/terms/accept/{key}.pdf`, open to guests too, as the registration form links it: keep only public texts there.
+
 ## Options
 
-| Option               | Default | Description                                                                                                      |
-| -------------------- | ------- | ---------------------------------------------------------------------------------------------------------------- |
-| `dataExport`         | `true`  | The data export                                                                                                  |
-| `dataExportUsing`    | none    | Adds the data of your application                                                                                |
-| `dataExportQueue`    | `false` | Makes the file in the queue                                                                                      |
-| `deleteAccount`      | `true`  | The account deletion                                                                                             |
-| `deleteAccountUsing` | none    | Replaces `$user->delete()`                                                                                       |
-| `acceptTerms`        | off     | The documents to accept, by key, or `false`                                                                      |
-| `inactiveAccounts`   | off     | `deleteAfterDays` (required) and `warnBeforeDays` (`30`, at least 1 and less than `deleteAfterDays`), or `false` |
+| Option                     | Default |                                                                                                                                                                                            |
+| -------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `dataExport`               | `true`  | The data export. `dataExport*` takes [the options of a page](https://github.com/datalogix/laravel-guardian/blob/main/docs/plugins.md#the-options-of-a-page), like those of the other pages |
+| `dataExportMaxAttempts`    | `3`     | Exports an hour, per user                                                                                                                                                                  |
+| `dataExportUsing`          | none    | Adds the data of your application, see [data export](#data-export)                                                                                                                         |
+| `dataExportQueue`          | `false` | Makes the file in the queue                                                                                                                                                                |
+| `deleteAccount`            | `true`  | The account deletion                                                                                                                                                                       |
+| `deleteAccountMaxAttempts` | `false` | Attempts a minute, per user                                                                                                                                                                |
+| `deleteAccountUsing`       | none    | Replaces `$user->delete()`, see [account deletion](#account-deletion)                                                                                                                      |
+| `acceptTerms`              | none    | The documents to accept, by key, or `false`: see [terms](#terms)                                                                                                                           |
+| `acceptTermsMaxAttempts`   | `false` | Attempts a minute, per user                                                                                                                                                                |
+| `inactiveAccounts`         | none    | `deleteAfterDays` (required) and `warnBeforeDays` (`30`, at least 1 and less than `deleteAfterDays`), or `false`: see [inactive accounts](#inactive-accounts)                              |
 
-The pages also take `dataExportRouteSlug`, `deleteAccountLayout`, `acceptTermsRouteName`...: see [the options of a page](https://github.com/datalogix/laravel-guardian/blob/main/docs/plugins.md#the-options-of-a-page). `dataExportMaxAttempts` is 3 an hour per user. `deleteAccountMaxAttempts` and `acceptTermsMaxAttempts` have no limit by default; one you give is per user and minute.
+## Pages
 
-| Config (`guardian-privacy`)    | Default                      | Description                                                                                          |
+| Key              | Path             | Route name            | Livewire component | Inertia page             | URL                                           |
+| ---------------- | ---------------- | --------------------- | ------------------ | ------------------------ | --------------------------------------------- |
+| `data-export`    | `account/export` | `auth.account.export` | `DataExport`       | `Guardian/DataExport`    | `PrivacyPlugin::get()->getDataExportUrl()`    |
+| `delete-account` | `account/delete` | `auth.account.delete` | `DeleteAccount`    | `Guardian/DeleteAccount` | `PrivacyPlugin::get()->getDeleteAccountUrl()` |
+| `accept-terms`   | `terms/accept`   | `auth.terms.accept`   | `AcceptTerms`      | `Guardian/AcceptTerms`   | `PrivacyPlugin::get()->getAcceptTermsUrl()`   |
+
+- `data-export` and `delete-account` are listed in the [pages of a logged-in user](https://github.com/datalogix/laravel-guardian/blob/main/docs/users.md#pages-of-a-logged-in-user): "Export your data" at 70 and "Delete account" at 80, dangerous.
+- `accept-terms` is the logged-in requirement `accept-terms`, after `email-verification`.
+- The registration form gets the checkbox of the terms in its `register.fields` slot, named `privacy` (the `terms-acceptance` view, the `TermsAcceptance` Inertia slot): see [slots](https://github.com/datalogix/laravel-guardian/blob/main/docs/writing-plugins.md#features-and-pages).
+
+## Events
+
+`Datalogix\GuardianPrivacy\Events\AccountDeleting` and `AccountDeleted` are dispatched before and after each deletion, by the user or of an inactive account, with the `fortress` and the `user`. `AccountDeleting` runs in the transaction of the deletion.
+
+## Account events
+
+| Value                      | Case                     | Security event | Details                           |
+| -------------------------- | ------------------------ | -------------- | --------------------------------- |
+| `data_exported`            | `DataExported`           | Yes            |                                   |
+| `account_deleted`          | `AccountDeleted`         | Yes            |                                   |
+| `inactive_account_deleted` | `InactiveAccountDeleted` | Yes            |                                   |
+| `terms_accepted`           | `TermsAccepted`          | No             | `documents`: the versions, by key |
+
+The cases are of `PrivacyAccountEvent`. `account_deleted` and `inactive_account_deleted` aren't kept by default, as the account is gone, and go to the e-mail it had. All three security events are sent by default. See [account events](https://github.com/datalogix/laravel-guardian/blob/main/docs/users.md#account-events) and [security events](https://github.com/datalogix/laravel-guardian/blob/main/docs/users.md#security-events). The [notifications plugin](https://github.com/datalogix/laravel-guardian-notifications/blob/main/docs/notifications.md) sends them to the user.
+
+## Notifications
+
+| Notification                  | Sent when                                              | Constructor      | Queue                  |
+| ----------------------------- | ------------------------------------------------------ | ---------------- | ---------------------- |
+| `DataExportReadyNotification` | A queued export is ready                               | `$url`, `$hours` | `guardian.queues.mail` |
+| `InactiveAccountNotification` | `warnBeforeDays` before an inactive account is deleted | `$days`, `$url`  | `guardian.queues.mail` |
+
+See [changing a notification](https://github.com/datalogix/laravel-guardian/blob/main/docs/plugins.md#changing-a-notification). One in place of `InactiveAccountNotification` must extend it, or its warnings don't count.
+
+## Configuration
+
+| Key (`guardian-privacy`)       | Default                      |                                                                                                      |
 | ------------------------------ | ---------------------------- | ---------------------------------------------------------------------------------------------------- |
 | `data_export.disk`             | `null`                       | Disk of the queued files, the default one if `null` (`GUARDIAN_DATA_EXPORT_DISK`). Use a private one |
 | `data_export.expire_hours`     | `24`                         | How long their link works (`GUARDIAN_DATA_EXPORT_EXPIRE_HOURS`)                                      |
@@ -131,39 +173,6 @@ The pages also take `dataExportRouteSlug`, `deleteAccountLayout`, `acceptTermsRo
 | `columns.inactivity_warned_at` | `inactivity_warned_at`       | Column of when it was warned                                                                         |
 | `columns.anonymized_at`        | `anonymized_at`              | Column of when it was anonymized                                                                     |
 
-## Pages
+## Publishing
 
-| Key              | Livewire component | Inertia page             |
-| ---------------- | ------------------ | ------------------------ |
-| `data-export`    | `DataExport`       | `Guardian/DataExport`    |
-| `delete-account` | `DeleteAccount`    | `Guardian/DeleteAccount` |
-| `accept-terms`   | `AcceptTerms`      | `Guardian/AcceptTerms`   |
-
-`PrivacyPlugin::get()` gives their URLs: `getDataExportUrl()`, `getDeleteAccountUrl()` and `getAcceptTermsUrl()`.
-
-## Events
-
-`AccountDeleting` and `AccountDeleted` are dispatched before and after a deletion, with the `fortress` and the `user`.
-
-### Account events
-
-| `PrivacyAccountEvent`      | Security event | Description                                                         |
-| -------------------------- | -------------- | ------------------------------------------------------------------- |
-| `data_exported`            | Yes            | The export was asked for                                            |
-| `account_deleted`          | Yes            | Kept in the activity only when asked for. Goes to the e-mail it had |
-| `inactive_account_deleted` | Yes            | The same, for an inactive account                                   |
-| `terms_accepted`           | No             | With the `documents` and their versions                             |
-
-## Notifications
-
-| Notification                  | Constructor      | Queue                  |
-| ----------------------------- | ---------------- | ---------------------- |
-| `DataExportReadyNotification` | `$url`, `$hours` | `guardian.queues.mail` |
-| `InactiveAccountNotification` | `$days`, `$url`  | `guardian.queues.mail` |
-
-See [changing a notification](https://github.com/datalogix/laravel-guardian/blob/main/docs/plugins.md#changing-a-notification). One in place of `InactiveAccountNotification` must extend it, or its warnings don't count.
-
-## Documentation
-
-- [Using a plugin](https://github.com/datalogix/laravel-guardian/blob/main/docs/plugins.md#using-a-plugin)
-- [Publishing](https://github.com/datalogix/laravel-guardian/blob/main/docs/plugins.md#publishing): the tags of this plugin are `guardian-privacy-config` and `guardian-privacy-lang`. If you published the `terms-acceptance` view or the `TermsAcceptance` component, update your copy: `fields.terms` now takes the versions shown (`$versions` in the view, the `termsVersions` prop in Inertia) instead of `true`, which no longer registers anyone.
+It publishes with [the tags of Guardian](https://github.com/datalogix/laravel-guardian/blob/main/docs/plugins.md#publishing), plus `guardian-privacy-config` and `guardian-privacy-lang`.
