@@ -17,6 +17,11 @@ use Illuminate\Support\Str;
  */
 class TermsDocument
 {
+    /**
+     * The length of the columns the key and the version are kept in.
+     */
+    public const MAX_LENGTH = 64;
+
     public function __construct(
         public readonly string $key,
         public readonly string $label,
@@ -47,6 +52,8 @@ class TermsDocument
     {
         return match (true) {
             $this->version === '' => 'has no version',
+            mb_strlen($this->key) > static::MAX_LENGTH => 'has a key longer than '.static::MAX_LENGTH.' characters',
+            is_string($this->version) && mb_strlen($this->version) > static::MAX_LENGTH => 'has a version longer than '.static::MAX_LENGTH.' characters',
             $this->url === null && $this->content === null => 'has neither content nor URL',
             is_string($this->content) && ! is_file($this->content) => "has content in [{$this->content}], which is not a file",
             default => null,

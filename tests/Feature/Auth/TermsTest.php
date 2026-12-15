@@ -340,13 +340,24 @@ test('the data export gets them and deleting the user forgets them', function ()
     expect(DB::table('guardian_terms_acceptances')->count())->toBe(0);
 });
 
-test('each document needs a version and something to show', function (array $document, string $problem) {
+test('each document needs a version and something to show', function (array $document, string $problem, string $key = 'terms') {
     $registry = new FortressRegistry;
-    $registry->register(Fortress::make()->id('default')->default()->product()->plugin(PrivacyPlugin::make(acceptTerms: ['terms' => $document])));
+    $registry->register(Fortress::make()->id('default')->default()->product()->plugin(PrivacyPlugin::make(acceptTerms: [$key => $document])));
 
     expect(fn () => $registry->validate())->toThrow(PrivacyConfigurationException::class, $problem);
 })->with([
     'no version' => [['label' => 'Terms', 'url' => '/terms'], 'has no version'],
     'nothing to show' => [['version' => '1'], 'has neither content nor URL'],
     'a missing file' => [['version' => '1', 'content' => '/missing/terms.md'], 'which is not a file'],
+    'a key too long' => [['version' => '1', 'url' => '/terms'], 'has a key longer than 64 characters', str_repeat('t', 65)],
+    'a version too long' => [['version' => str_repeat('1', 65), 'url' => '/terms'], 'has a version longer than 64 characters'],
 ]);
+
+test('a key and a version of 64 characters fit their columns', function () {
+    $registry = new FortressRegistry;
+    $registry->register(Fortress::make()->id('default')->default()->product()->plugin(PrivacyPlugin::make(acceptTerms: [
+        str_repeat('t', 64) => ['version' => str_repeat('1', 64), 'url' => '/terms'],
+    ])));
+
+    expect(fn () => $registry->validate())->not->toThrow(PrivacyConfigurationException::class);
+});
