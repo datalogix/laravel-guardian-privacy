@@ -6,7 +6,7 @@
 composer require datalogix/laravel-guardian-privacy
 ```
 
-Installation, options and pages: **[docs](https://github.com/datalogix/laravel-guardian/blob/main/docs/plugins/privacy.md)**
+Installation, options and pages: **[docs](docs/privacy.md)**
 
 ## Testing
 
