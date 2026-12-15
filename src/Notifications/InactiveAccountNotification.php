@@ -17,8 +17,8 @@ class InactiveAccountNotification extends Notification implements ShouldQueue
     public ?string $lastActiveAt = null;
 
     public function __construct(
-        public readonly int $days,
-        public readonly ?string $url,
+        public int $days,
+        public ?string $url,
     ) {
         $this->onConnection(config('guardian.queues.mail.connection'));
         $this->onQueue(config('guardian.queues.mail.queue'));

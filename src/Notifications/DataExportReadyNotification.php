@@ -13,8 +13,8 @@ class DataExportReadyNotification extends Notification implements ShouldBeEncryp
     use Queueable;
 
     public function __construct(
-        public readonly string $url,
-        public readonly int $hours,
+        public string $url,
+        public int $hours,
     ) {
         $this->locale(app()->getLocale());
         $this->onConnection(config('guardian.queues.mail.connection'));
