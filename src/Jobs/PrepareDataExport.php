@@ -13,7 +13,6 @@ use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Queue\Queueable;
-use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Traits\Localizable;
 
 class PrepareDataExport implements ShouldQueue
@@ -62,10 +61,10 @@ class PrepareDataExport implements ShouldQueue
             $id = $files->store($this->user, $export->collect($fortress, $this->user));
             $hours = DataExportFiles::expireHours();
 
-            $url = URL::temporarySignedRoute(
-                $fortress->generateRouteName(PrivacyPlugin::for($fortress)->getDataExportFeature()->getEndpointName('download')),
-                now()->addHours($hours),
+            $url = $fortress->signedRoute(
+                PrivacyPlugin::for($fortress)->getDataExportFeature()->getEndpointName('download'),
                 ['export' => $id],
+                now()->addHours($hours),
             );
 
             // Kept until it expires all the same: the application may tell the user another way.
