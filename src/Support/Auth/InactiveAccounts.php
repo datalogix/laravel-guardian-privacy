@@ -169,7 +169,7 @@ class InactiveAccounts
             rescue(function () use ($fortress, $user, $warnBefore, $lastActiveAt): void {
                 $notification = app(InactiveAccountNotification::class, [
                     'days' => $warnBefore,
-                    'url' => $fortress->getLoginFeature()->getUrl() ?? $fortress->getUrl(),
+                    'url' => $fortress->getEmailUrl(),
                 ]);
                 $notification->lastActiveAt = $lastActiveAt;
 
